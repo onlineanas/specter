@@ -66,6 +66,31 @@ def normalize_host(text):
     return host
 
 
+def parse_ports(text):
+    """A set of port numbers from text such as '80,443,8000-8100'."""
+    ports = set()
+    for item in filter(None, (part.strip() for part in str(text).split(","))):
+        match = re.fullmatch(r"(\d{1,5})(?:\s*-\s*(\d{1,5}))?", item)
+        if not match:
+            raise ScopeError(f"'{item}' is not a port or a range. Example: 80,443,8000-8100")
+        first, last = int(match[1]), int(match[2] or match[1])
+        if not 1 <= first <= last <= 65535:
+            raise ScopeError(f"'{item}' is not valid. Ports go from 1 to 65535, lowest first.")
+        ports.update(range(first, last + 1))
+    return ports
+
+
+def format_ports(ports):
+    """The shortest text for a set of ports, such as '80,443,8000-8100'."""
+    ranges = []
+    for port in sorted(ports):
+        if ranges and port == ranges[-1][1] + 1:
+            ranges[-1][1] = port
+        else:
+            ranges.append([port, port])
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in ranges)
+
+
 def is_ip(host):
     try:
         ipaddress.ip_address(host)
@@ -139,6 +164,8 @@ class Target:
 class Scope:
     entry: str
     include_subdomains: bool = False
+    ports: set | None = None                      # the only ports to touch, or None for no limit
+    excluded_ports: set = field(default_factory=set)
     skipped: dict = field(default_factory=dict)   # out-of-scope host -> where it was seen
 
     @classmethod
@@ -164,8 +191,17 @@ class Scope:
             return True
         return self.include_subdomains and not is_ip(self.entry) and host.endswith("." + self.entry)
 
+    @property
+    def limits_ports(self):
+        return self.ports is not None or bool(self.excluded_ports)
+
+    def allows_port(self, port):
+        return port not in self.excluded_ports and (self.ports is None or port in self.ports)
+
     def contains_url(self, url):
         try:
-            return self.contains(urlsplit(url).hostname or "")
+            parts = urlsplit(url)
+            port = parts.port or (80 if parts.scheme == "http" else 443)
+            return self.contains(parts.hostname or "") and self.allows_port(port)
         except ValueError:
             return False

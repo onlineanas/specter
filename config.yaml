@@ -1,4 +1,4 @@
-# Specter defaults. The answers for each run are saved to projects/<name>/config.yaml.
+# GhostRecon defaults. The answers for each run are saved to projects/<name>/config.yaml.
 # There is deliberately no target or scope here: both are typed on every run.
 
 scan_intensity: normal   # light | normal | aggressive
@@ -39,19 +39,30 @@ tools:
   amass: true
   assetfinder: true
   theharvester: true
+  paramspider: true          # old URLs with parameters, from the Internet Archive
   dnsx: true
   httpx: true
+  whatweb: true
+  wafw00f: true
   masscan: true              # needs root
   nmap: true
   testssl: true
+  sslyze: true
+  katana: true
   ffuf: true
   gobuster: true
   dirsearch: true
   arjun: true
+  source_versions: true      # built in: software versions in pages, scripts and headers
+  web_checks: true           # built in: headers, cookies, CSRF tokens, directory listing, HTTP methods
+  retire: true               # Retire.js
+  gitleaks: true
   nuclei: true
   nikto: true
   zap: true
   wpscan: true               # only runs when WordPress is detected
+  droopescan: true           # only runs when Drupal, SilverStripe or Moodle is detected
+  joomscan: true             # only runs when Joomla is detected
   w3af: false                # unmaintained, needs Python 2
   sqlmap: true
   dalfox: true
@@ -63,25 +74,64 @@ timeouts:
   amass: 600
   theharvester: 600
   masscan: 900
-  nmap: 900
+  nmap: 1200
   slowloris_check: 1200
   testssl: 900
-  ffuf: 600
-  gobuster: 600
-  dirsearch: 900
+  katana: 600
+  ffuf: 2700                # long enough for the deep wordlists at the light rate
+  gobuster: 2700
+  dirsearch: 2700
   arjun: 600
+  source_versions: 300
   nuclei: 3600              # about 90,000 requests per site: 30 minutes at the normal rate
   nikto: 900
   zap: 900
   wpscan: 600
+  droopescan: 900
+  joomscan: 900
   w3af: 900
   sqlmap: 1200
   dalfox: 1800
   commix: 1200
 
-# The target's own port and any port masscan finds are added to this list.
-ports: "21,22,25,53,80,110,143,443,445,993,995,3000,3306,3389,5000,5432,6379,8000,8008,8080,8081,8443,8888,9000,9200,27017"
+# Ports for nmap when you do not type your own. The target's own port and any port masscan finds are added.
+ports: "21-23,25,53,80,81,110,111,135,139,143,389,443,445,465,548,587,636,873,993,995,1433,1521,2049,2375,3000,3306,3389,5000,5432,5601,5672,5900,5984,5985,6000,6379,8000,8008,8009,8080,8081,8443,8888,9000,9042,9200,11211,27017"
+exclude_ports: ""                  # never touched, in every run. Example: "25,9100"
+nmap_enumeration: true             # false runs only the basic web and TLS scripts
 
-wordlist: "wordlists/common.txt"   # relative to this folder, or an absolute path
+# Each tool merges its lists into one without duplicates. Paths are relative to this folder, or absolute.
+# "builtin" is dirsearch's own list of about 9,700 entries, and only works for dirsearch.
+wordlists: standard                # quick | standard | deep
+wordlist_sets:
+  quick:
+    ffuf:
+      - "wordlists/common.txt"
+    gobuster:
+      - "wordlists/common.txt"
+    dirsearch:
+      - "wordlists/common.txt"
+  standard:
+    ffuf:
+      - "wordlists/common.txt"
+      - "wordlists/seclists/common.txt"
+      - "wordlists/seclists/api-endpoints.txt"
+      - "wordlists/seclists/common-api-endpoints-mazen160.txt"
+    gobuster:
+      - "wordlists/seclists/quickhits.txt"
+    dirsearch:
+      - "builtin"
+  deep:
+    ffuf:
+      - "wordlists/common.txt"
+      - "wordlists/seclists/common.txt"
+      - "wordlists/seclists/api-endpoints.txt"
+      - "wordlists/seclists/common-api-endpoints-mazen160.txt"
+      - "wordlists/seclists/raft-small-files.txt"
+    gobuster:
+      - "wordlists/seclists/quickhits.txt"
+      - "wordlists/seclists/raft-small-directories.txt"
+    dirsearch:
+      - "builtin"
+
 zap_image: "ghcr.io/zaproxy/zaproxy:stable"
 nuclei_interactsh: false           # true sends callbacks through public interactsh servers

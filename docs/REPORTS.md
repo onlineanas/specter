@@ -3,15 +3,16 @@
 ```
 projects/<name>/
 ├── config.yaml            answers and settings of this run
-├── recon/                 subfinder.txt, amass.txt, theharvester.json, httpx.json, ...
+├── recon/                 subfinder.txt, httpx.json, whatweb.json, source_versions.json, ...
+│   └── source/            copies of the pages and scripts that were read
 ├── nmap/                  nmap_scan.nmap, .xml and .gnmap, masscan.json
-├── ssl/                   testssl_result.json
-├── dir/                   ffuf.json, gobuster.txt, dirsearch.json
-├── param/                 arjun.json
-├── vuln/                  nuclei.json, nikto.txt, zap_baseline.json, wpscan.json
+├── ssl/                   testssl_result.json, sslyze.json
+├── dir/                   katana.json, ffuf.json, gobuster.txt, dirsearch.json
+├── param/                 arjun.json, paramspider.txt
+├── vuln/                  web_checks.json, retire.json, gitleaks.json, nuclei.json, nikto.txt, ...
 ├── exploit/               sqlmap/, dalfox.json, commix.json
 ├── logs/                  run.log (all output), status.json (status of each phase)
-└── report/                report.html, summary.json
+└── report/                report.html, versions.html, summary.json, versions.json
 ```
 
 ## The HTML report
@@ -24,6 +25,20 @@ Open `report/report.html` in any browser. It is one file and loads nothing from 
 4. Skipped phases and out-of-scope hosts, with the reason for each.
 5. Open ports, live hosts, paths and parameters.
 6. Completed phases, with the exact command and how long it took.
+
+## The versions report
+
+`report/versions.html` lists every software version the target gives away, one line per product and version:
+
+- **Where it was found:** a header, the page source, a script's name or content, a public file such as `package.json`, an
+  error page, or a network service.
+- **Seen by:** the tools that reported it.
+
+The main report links to it. `versions.json` holds the same list. GhostRecon does not check whether a version is outdated,
+except for the JavaScript libraries that Retire.js knows. A version can also be wrong or hidden: some systems, such as
+Debian, fix flaws without changing the number.
+
+![The versions report](media/versions.png)
 
 ## Phase status
 
@@ -47,6 +62,7 @@ Open `report/report.html` in any browser. It is one file and loads nothing from 
 ```bash
 jq '.severity_counts' projects/<name>/report/summary.json
 jq -r '.findings[] | select(.severity=="high") | [.tool,.title,.where] | @tsv' projects/<name>/report/summary.json
+jq -r '.[] | [.product,.version] | @tsv' projects/<name>/report/versions.json
 jq -r '.skipped_phases[] | [.phase,.status,.reason] | @tsv' projects/<name>/report/summary.json
 ```
 

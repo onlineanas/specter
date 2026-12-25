@@ -4,20 +4,28 @@ import os
 import re
 import shlex
 import sys
+import textwrap
 
 from . import NAME, ROOT, TAGLINE, VERSION, installer, miniyaml, phases, runner, tools
 from .report import write_report
-from .scope import Scope, ScopeError, Target
+from .scope import Scope, ScopeError, Target, format_ports, parse_ports
 
 BANNER = r"""
-   ███████╗██████╗ ███████╗ ██████╗████████╗███████╗██████╗
-   ██╔════╝██╔══██╗██╔════╝██╔════╝╚══██╔══╝██╔════╝██╔══██╗
-   ███████╗██████╔╝█████╗  ██║        ██║   █████╗  ██████╔╝
-   ╚════██║██╔═══╝ ██╔══╝  ██║        ██║   ██╔══╝  ██╔══██╗
-   ███████║██║     ███████╗╚██████╗   ██║   ███████╗██║  ██║
-   ╚══════╝╚═╝     ╚══════╝ ╚═════╝   ╚═╝   ╚══════╝╚═╝  ╚═╝
+    ██████╗ ██╗  ██╗ ██████╗ ███████╗████████╗
+   ██╔════╝ ██║  ██║██╔═══██╗██╔════╝╚══██╔══╝
+   ██║  ███╗███████║██║   ██║███████╗   ██║
+   ██║   ██║██╔══██║██║   ██║╚════██║   ██║
+   ╚██████╔╝██║  ██║╚██████╔╝███████║   ██║
+    ╚═════╝ ╚═╝  ╚═╝ ╚═════╝ ╚══════╝   ╚═╝
+   ██████╗ ███████╗ ██████╗ ██████╗ ███╗   ██╗
+   ██╔══██╗██╔════╝██╔════╝██╔═══██╗████╗  ██║
+   ██████╔╝█████╗  ██║     ██║   ██║██╔██╗ ██║
+   ██╔══██╗██╔══╝  ██║     ██║   ██║██║╚██╗██║
+   ██║  ██║███████╗╚██████╗╚██████╔╝██║ ╚████║
+   ╚═╝  ╚═╝╚══════╝ ╚═════╝ ╚═════╝ ╚═╝  ╚═══╝
 """
 DISCLAIMER = "Authorized testing only. You must have explicit written permission to scan this target."
+WORDLISTS = ("quick", "standard", "deep")
 
 
 class Cancelled(Exception):
@@ -66,12 +74,22 @@ def load_config():
             for name, value in config[group].items():
                 if not isinstance(value, bool):
                     raise ValueError(f"{group}.{name} must be true or false")
-        for port in str(config["ports"]).split(","):
-            if not re.fullmatch(r"\s*\d{1,5}(-\d{1,5})?\s*", port):
-                raise ValueError(f"ports: '{port}' is not a port or a range")
+        for key in ("ports", "exclude_ports"):
+            parse_ports("" if config[key] is None else config[key])
+        if not isinstance(config["nmap_enumeration"], bool):
+            raise ValueError("nmap_enumeration must be true or false")
+        for level in WORDLISTS:
+            for tool in ("ffuf", "gobuster", "dirsearch"):
+                names = config["wordlist_sets"][level][tool]
+                if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+                    raise ValueError(f"wordlist_sets.{level}.{tool} must be a list of files")
+                if "builtin" in names and (tool != "dirsearch" or len(names) > 1):
+                    raise ValueError("'builtin' only works for dirsearch, and only on its own")
+        if config["wordlists"] not in WORDLISTS:
+            raise ValueError("wordlists must be quick, standard or deep")
         if config["scan_intensity"] not in config["rate_limits"]:
             raise ValueError("scan_intensity must be light, normal or aggressive")
-        for key in ("wordlist", "zap_image", "nuclei_interactsh"):
+        for key in ("zap_image", "nuclei_interactsh"):
             config[key]
         return config
     except OSError as error:
@@ -125,6 +143,70 @@ def ask_scope(target):
         return scope
 
 
+def ask_port_list(prompt):
+    while True:
+        try:
+            return parse_ports(ask(prompt))
+        except ScopeError as error:
+            print(f"  [!] {error}")
+
+
+def ask_ports(config, target, scope):
+    """Optional limits. They apply to every tool that connects to the target, not only to nmap."""
+    print("\nPorts, both optional. Example: 80,443,8000-8100")
+    own = target.port if target.scheme or target.explicit_port else None
+    always = parse_ports(config["exclude_ports"] or "")
+    if own in always:
+        raise Cancelled(f"port {own} is the target's own port, and exclude_ports in config.yaml leaves it out")
+    chosen = ask_port_list("  Only these ports (Enter for the usual ones): ")
+    if chosen and own and own not in chosen:
+        print(f"  Port {own} is added, because it is in the target URL.")
+        chosen.add(own)
+    while True:
+        excluded = always | ask_port_list("  Leave out these ports (Enter for none): ")
+        if own in excluded:
+            print(f"  [!] Port {own} is the target's own port, so it cannot be left out.")
+        elif chosen and not chosen - excluded:
+            print("  [!] That leaves no ports to scan.")
+        else:
+            break
+    scope.ports, scope.excluded_ports = chosen or None, excluded
+
+
+def describe_ports(scope):
+    text = format_ports(scope.ports) if scope.ports else "the usual ones"
+    return text + (f", without {format_ports(scope.excluded_ports)}" if scope.excluded_ports else "")
+
+
+def ask_skips(config, chosen):
+    """Single scans to leave out of the chosen modules."""
+    names = [p.name for p in phases.PHASES if chosen[p.module] and config["tools"].get(p.tool_name, True)
+             and p.name != "slowloris_check"]
+    if not names:
+        return set()
+    print("\nScans in this run:")
+    print(textwrap.fill(", ".join(names), 90, initial_indent="  ", subsequent_indent="  "))
+    while True:
+        skips = set(filter(None, re.split(r"[\s,]+", ask("Skip any? Type their names (Enter for none): ").lower())))
+        unknown = sorted(skips - set(names))
+        if not unknown:
+            return skips
+        print(f"  [!] Not in the list: {', '.join(unknown)}")
+
+
+def ask_wordlists(config):
+    print("\nWordlists for path discovery:")
+    print("  quick     300 paths, the same for each tool")
+    print("  standard  about 5,000 for ffuf, 2,500 for gobuster and 9,700 for dirsearch")
+    print("  deep      about 16,000 for ffuf, 22,000 for gobuster and 9,700 for dirsearch")
+    while True:
+        answer = ask(f"Quick / Standard / Deep [{config['wordlists']}]: ", config["wordlists"]).lower()
+        match = [level for level in WORDLISTS if answer in (level[0], level)]
+        if match:
+            return match[0]
+        print("  Type quick, standard or deep.")
+
+
 def ask_modules(config, target):
     print("\nModules:")
     chosen = {name: ask_yes_no(f"  {title}?", config["modules"].get(name, False))
@@ -159,10 +241,10 @@ def ask_intensity(config):
 def warn_if_not_root(is_root, chosen):
     if chosen["ports"] and not is_root:
         print("\n[!] Not running as root: nmap will use the slower -sT scan instead of -sS, and masscan")
-        print("    will be skipped. To include them, stop here and run: sudo ./specter.sh")
+        print("    will be skipped. To include them, stop here and run: sudo ./ghostrecon.sh")
 
 
-def reasons_off(config, chosen, exploit_unconfirmed):
+def reasons_off(config, chosen, exploit_unconfirmed, skips=()):
     """Phase name -> why the user's choices leave it out."""
     off = {}
     for phase in phases.PHASES:
@@ -171,6 +253,8 @@ def reasons_off(config, chosen, exploit_unconfirmed):
                                else f"the {phase.module} module was turned off")
         elif not config["tools"].get(phase.tool_name, True):
             off[phase.name] = f"{phase.tool_name} is set to false in config.yaml"
+        elif phase.name in skips:
+            off[phase.name] = "you chose to skip it"
     return off
 
 
@@ -211,7 +295,12 @@ def scan(args):
     target = ask_target()
     folder = ask_project()
     scope = ask_scope(target)
+    ask_ports(config, target, scope)
     chosen, slowloris, unconfirmed = ask_modules(config, target)
+    skips = ask_skips(config, chosen)
+    off = reasons_off(config, chosen, unconfirmed, skips)
+    if any(name not in off for name in ("ffuf", "gobuster", "dirsearch")):
+        config["wordlists"] = ask_wordlists(config)
     config["scan_intensity"] = ask_intensity(config)
     is_root = os.geteuid() == 0
     warn_if_not_root(is_root, chosen)
@@ -221,14 +310,16 @@ def scan(args):
     print("\nSummary")
     print(f"  Target     {target.url if target.scheme else target.host}")
     print(f"  Scope      {covers}")
+    print(f"  Ports      {describe_ports(scope)}")
     print(f"  Modules    {', '.join(n for n, on in chosen.items() if on) or 'none'}")
+    if skips:
+        print(f"  Skipping   {', '.join(sorted(skips))}")
     print(f"  Slowloris  {'yes' if slowloris else 'no'}")
     print(f"  Intensity  {config['scan_intensity']} ({rates['ffuf_rate']} requests/s, nmap {rates['nmap_timing']})")
     print(f"  Results    {folder}")
     if not ask_yes_no("Show the commands?" if args.dry_run else "Start?", args.dry_run):
         raise Cancelled("nothing was started")
 
-    off = reasons_off(config, chosen, unconfirmed)
     ctx = phases.Context(target, scope, config, folder, is_root, slowloris, args.dry_run)
     if args.dry_run:
         dry_run(ctx, off)
@@ -242,10 +333,13 @@ def run_scan(ctx, off, chosen):
         (folder / name).mkdir(parents=True, exist_ok=True)
     meta = {"project": folder.name, "target": ctx.target.host, "intensity": config["scan_intensity"],
             "scope": ctx.scope.entry + (" and its subdomains" if ctx.scope.include_subdomains else " only"),
-            "started": runner.now()}
+            "ports": describe_ports(ctx.scope), "started": runner.now()}
     saved = {"target": ctx.target.url if ctx.target.scheme else ctx.target.host, "scope": ctx.scope.entry,
-             "scope_includes_subdomains": ctx.scope.include_subdomains, "slowloris_check": ctx.slowloris,
-             **config, "modules": chosen}
+             "scope_includes_subdomains": ctx.scope.include_subdomains,
+             "only_ports": format_ports(ctx.scope.ports or ()), "skipped_by_you": sorted(
+                 n for n, why in off.items() if why == "you chose to skip it"),
+             "slowloris_check": ctx.slowloris,
+             **config, "exclude_ports": format_ports(ctx.scope.excluded_ports), "modules": chosen}
     (folder / "config.yaml").write_text(miniyaml.dumps(saved), encoding="utf-8")
 
     ctx.runner = runner.Runner(folder, tools.tool_env())
@@ -285,13 +379,15 @@ def run_scan(ctx, off, chosen):
     counts = ", ".join(f"{n} {s}" for s, n in summary["severity_counts"].items() if n) or "none"
     print(f"\nPhases: {len(summary['completed_phases'])} completed, {len(summary['skipped_phases'])} skipped.")
     print(f"Findings: {counts}")
+    print(f"Versions disclosed: {len(summary['versions'])}")
     print(f"Report:   {folder / 'report' / 'report.html'}")
+    print(f"Versions: {folder / 'report' / 'versions.html'}")
     return 130 if aborted else 0
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        prog="specter", description="Guided recon and vulnerability scanning for targets you are authorized to test.")
+        prog="ghostrecon", description="Guided recon and vulnerability scanning for targets you are authorized to test.")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--dry-run", action="store_true", help="ask the questions, then only print the commands")
     action.add_argument("--doctor", action="store_true", help="report missing, broken and outdated tools without scanning")

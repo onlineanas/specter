@@ -3,7 +3,7 @@ Keeps nmap's HTTP scripts on the scanned host. http-security-headers follows red
 any host, and http-title follows them to sibling subdomains, which could leave the scope.
 Libraries are shared between scripts, so replacing the functions here covers all of them.
 ]]
-author = "Specter"
+author = "GhostRecon"
 license = "MIT"
 categories = {"safe"}
 

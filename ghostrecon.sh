@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Entry point. Finds Python, then hands over to the specter package.
+# Entry point. Finds Python, then hands over to the ghostrecon package.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
@@ -11,9 +11,9 @@ for candidate in python3 python3.13 python3.12 python3.11 python3.10; do
   fi
 done
 if [ -z "${PYTHON:-}" ]; then
-  echo "[!] Specter needs Python 3.10 or newer. Install it with: sudo apt-get install -y python3" >&2
+  echo "[!] GhostRecon needs Python 3.10 or newer. Install it with: sudo apt-get install -y python3" >&2
   exit 1
 fi
 
 export PYTHONPATH="$ROOT" PYTHONDONTWRITEBYTECODE=1
-exec "$PYTHON" -m specter "$@"
+exec "$PYTHON" -m ghostrecon "$@"

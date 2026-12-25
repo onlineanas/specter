@@ -1,6 +1,6 @@
-"""Reads and writes the small part of YAML that Specter's config files use.
+"""Reads and writes the small part of YAML that GhostRecon's config files use.
 
-Specter must show its legal gate before it downloads anything, so it cannot
+GhostRecon must show its legal gate before it downloads anything, so it cannot
 depend on PyYAML. Supported: nested maps, lists of scalars, and scalars.
 """
 import json

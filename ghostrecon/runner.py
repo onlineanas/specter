@@ -142,7 +142,7 @@ class Runner:
         details["exit_code"] = process.returncode
         reason = failure(output) if failure else None
         if process.returncode < 0:
-            reason = f"killed by signal {-process.returncode} from outside Specter, for example out of memory"
+            reason = f"killed by signal {-process.returncode} from outside GhostRecon, for example out of memory"
         elif process.returncode not in ok_codes:
             reason = f"exited with code {process.returncode}: {reason or last_message(output)}"
         if reason:
@@ -156,7 +156,8 @@ class Runner:
 
 def last_message(output):
     """Pick the most useful line of a failed tool's output."""
-    lines = [line.strip() for line in output.splitlines() if re.search(r"\w", line)]
+    lines = [line.strip() for line in output.splitlines() if re.search(r"\w", line)
+             and "A complete log of this run" not in line]          # npm's last line never names the problem
     errors = [line for line in lines if re.search(r"error|fail|unable|cannot|could not|denied|refused|fatal", line, re.I)]
     line = (errors or lines or ["no output"])[-1]
     return line[:200]

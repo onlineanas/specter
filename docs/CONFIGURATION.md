@@ -14,8 +14,11 @@ Defaults are in `config.yaml` in the main folder. Your answers for a run are sav
 | `modules.<name>` | all `true` except `exploit` | The default answer at each module question |
 | `tools.<name>` | all `true` except `w3af` | `false` leaves the tool out even if its module is on |
 | `timeouts.<phase>` | see below | Seconds before a phase is stopped |
-| `ports` | 26 common ports | Ports for nmap. The target's own port and ports found by masscan are added |
-| `wordlist` | `wordlists/common.txt` | Used by ffuf, gobuster and dirsearch |
+| `ports` | about 50 common ports | Ports for nmap when you type none. The target's own port and ports found by masscan are added |
+| `exclude_ports` | empty | Ports that no run may touch, such as `"25,9100"` |
+| `nmap_enumeration` | `true` | `false` runs only the basic web and TLS scripts |
+| `wordlists` | `standard` | The default answer: `quick`, `standard` or `deep` |
+| `wordlist_sets.<set>.<tool>` | see `config.yaml` | The files that ffuf, gobuster and dirsearch use in each set |
 | `zap_image` | `ghcr.io/zaproxy/zaproxy:stable` | The ZAP image to run |
 | `nuclei_interactsh` | `false` | `true` allows out-of-band checks through public interactsh servers |
 
@@ -25,37 +28,40 @@ Setting `modules.exploit` to `true` only changes the default answer. The typed c
 
 | Seconds | Phases |
 |---|---|
-| 300 (`default`) | whois, subfinder, assetfinder, dnsx, httpx |
-| 600 | amass, theharvester, ffuf, gobuster, arjun, wpscan |
-| 900 | masscan, nmap, testssl, dirsearch, nikto, zap, w3af |
-| 1200 | slowloris_check, sqlmap, commix |
+| 300 (`default`) | whois, subfinder, assetfinder, paramspider, dnsx, httpx, whatweb, wafw00f, sslyze, source_versions, web_checks, retire, gitleaks |
+| 600 | amass, theharvester, katana, arjun, wpscan |
+| 900 | masscan, testssl, nikto, zap, droopescan, joomscan, w3af |
+| 1200 | nmap, slowloris_check, sqlmap, commix |
 | 1800 | dalfox |
+| 2700 | ffuf, gobuster, dirsearch |
 | 3600 | nuclei |
 
-## Use a larger wordlist
+## Wordlists
 
-The included list has about 300 entries. For example, with SecLists on Kali:
-
-```bash
-sudo apt-get install -y seclists
-```
+The files in `wordlists/` are listed in [its README](../wordlists/README.md). Each set names one or more files per tool.
+GhostRecon merges them and removes duplicates. To add your own list, or one from the `seclists` package on Kali:
 
 ```yaml
-wordlist: "/usr/share/seclists/Discovery/Web-Content/raft-medium-words.txt"
+wordlist_sets:
+  deep:
+    ffuf:
+      - "wordlists/seclists/common.txt"
+      - "/usr/share/seclists/Discovery/Web-Content/raft-medium-words.txt"
 ```
 
-Large lists take longer. Raise the time limits of ffuf, gobuster and dirsearch to match.
+Keep the other tools and sets as they are. `builtin` stands for dirsearch's own list and works only for dirsearch. Raise
+the time limits of ffuf, gobuster and dirsearch for very large lists.
 
 ## WPScan API key
 
-WPScan needs a key from wpscan.com to list known vulnerabilities. Set it before you start Specter:
+WPScan needs a key from wpscan.com to list known vulnerabilities. Set it before you start GhostRecon:
 
 ```bash
 export WPSCAN_API_TOKEN=your-key
-sudo --preserve-env=WPSCAN_API_TOKEN ./specter.sh
+sudo --preserve-env=WPSCAN_API_TOKEN ./ghostrecon.sh
 ```
 
 ## File format
 
 `config.yaml` uses a small part of YAML: nested keys, text, numbers, `true` and `false`, comments and simple lists.
-Anchors, multi-line text and inline maps are not supported. A mistake stops Specter with a message before any scan.
+Anchors, multi-line text and inline maps are not supported. A mistake stops GhostRecon with a message before any scan.
